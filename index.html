@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Baymax</title>
+<meta name="claude:search" content="Baymax en 3D, el asistente de salud de Big Hero 6, con voz. Saluda al entrar, escucha por el micrófono y responde cualquier pregunta con su propia voz usando inteligencia artificial, con memoria de lo que le cuentas. Estilo asistente de voz tipo Siri, con Baymax blanco sobre fondo lila.">
+<style>
+:root{--top:#f7eff4;--bot:#d6d0e8;--hint:#3a3340;--card:rgba(255,255,255,.86)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--top:#2b2335;--bot:#14111b;--hint:#f1ecf3;--card:rgba(43,35,53,.88)}}
+:root[data-theme="dark"]{--top:#2b2335;--bot:#14111b;--hint:#f1ecf3;--card:rgba(43,35,53,.88)}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0}
+body{background:linear-gradient(var(--top),var(--bot));overflow:hidden;font-family:ui-rounded,system-ui,sans-serif}
+#cv{display:block;width:100%;height:100%;touch-action:none}
+#hint{position:fixed;left:0;right:0;bottom:calc(150px + env(safe-area-inset-bottom,0px));text-align:center;color:var(--hint);font-weight:700;font-size:1.1rem;display:none;pointer-events:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.sr:focus-within{width:auto;height:auto;clip:auto;left:8px;top:8px;background:#fff;padding:6px;border-radius:12px;z-index:5}
+.sr button{min-width:40px;min-height:40px;font:inherit}
+
+#ui{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;gap:10px;padding:0 16px;pointer-events:none}
+#ui>*{pointer-events:auto}
+#cap{margin:0;max-width:min(560px,100%);max-height:30vh;overflow:auto;background:var(--card);color:var(--hint);border-radius:18px;padding:10px 16px;line-height:1.4;text-align:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#cap:empty{display:none}
+#cap .me{display:block;font-size:.9rem;opacity:.75}
+#cap .bx{display:block;font-size:1.05rem;font-weight:700}
+#typed{display:flex;gap:8px;width:min(560px,100%)}
+#typed[hidden]{display:none}
+#typed input{flex:1;min-width:0;font:inherit;padding:10px 14px;border-radius:14px;border:2px solid #3b3440;background:#fff;color:#3b3440}
+#typed button{font:inherit;font-weight:700;padding:10px 16px;border-radius:14px;border:2px solid #3b3440;background:#f8d56a;color:#3b3440;cursor:pointer}
+#bar{display:flex;align-items:center;gap:18px}
+#mic{width:68px;height:68px;border-radius:50%;border:3px solid #3b3440;background:#f8f6f8;color:#3b3440;display:grid;place-items:center;cursor:pointer;padding:0}
+#mic svg{width:30px;height:30px}
+#mic[data-state="listening"]{background:#c8372d;border-color:#c8372d;color:#fff;animation:ring 1.6s infinite}
+#mic[data-state="thinking"]{opacity:.65}
+#mic[data-state="speaking"]{background:#f8d56a}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(200,55,45,.5)}100%{box-shadow:0 0 0 18px rgba(200,55,45,0)}}
+@media (prefers-reduced-motion:reduce){#mic{animation:none!important}}
+#mic:focus-visible,#typed :focus-visible{outline:3px solid #c8372d;outline-offset:3px}
+</style>
+</head>
+<body>
+<h1 class="sr">Baymax, tu asistente personal de salud</h1>
+<canvas id="cv" role="img" aria-label="Baymax en 3D saludando con la mano"></canvas>
+<p id="hint">Toca la pantalla para que Baymax te salude</p>
+<div id="ui">
+ <p id="cap" aria-live="polite"></p>
+ <form id="typed" hidden><input id="txt" type="text" placeholder="Escríbele a Baymax" aria-label="Escribe tu mensaje" autocomplete="off"><button type="submit">Enviar</button></form>
+ <div id="bar">
+  <button id="mic" type="button" data-state="idle" aria-pressed="false" aria-label="Hablar con Baymax"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+ </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* Configuración fija para todas las personas. Solo se cambia editando este archivo. */
+window.BAYMAX_CONFIG={
+ API_URL:"https://super-shadow-19d5.ec18022005.workers.dev",   /* dirección de tu Worker, ej: https://baymax.tuusuario.workers.dev */
+ TTS_URL:""    /* dirección del servidor de voz (opcional), ej: http://localhost:5005/tts */
+};
+</script>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id),hint=$("hint");
+try{
+const T=THREE,cv=$("cv"),reduce=matchMedia("(prefers-reduced-motion:reduce)").matches,k=reduce?.25:1;
+const r=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+r.setPixelRatio(Math.min(devicePixelRatio||1,2));r.outputEncoding=T.sRGBEncoding;
+r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1;r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;
+const sc=new T.Scene(),cam=new T.PerspectiveCamera(35,1,.1,80);
+const pm=new T.PMREMGenerator(r),es=new T.Scene();
+es.add(new T.Mesh(new T.SphereGeometry(20,32,16),new T.MeshBasicMaterial({color:0xcfc6dc,side:T.BackSide})));
+[[0,12,0,12],[8,4,6,6],[-9,3,4,5]].forEach(([x,y,z,s])=>{const m=new T.Mesh(new T.PlaneGeometry(s,s),new T.MeshBasicMaterial({color:0xffffff,side:T.DoubleSide}));m.position.set(x,y,z);m.lookAt(0,0,0);es.add(m)});
+sc.environment=pm.fromScene(es).texture;
+sc.add(new T.HemisphereLight(0xffffff,0xe7c9d2,.45));
+const key=new T.DirectionalLight(0xffffff,1.1);key.position.set(3,10,6);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
+Object.assign(key.shadow.camera,{left:-5,right:5,top:8,bottom:-4});key.shadow.radius=6;key.shadow.bias=-.0005;sc.add(key);
+const ground=new T.Mesh(new T.PlaneGeometry(24,24),new T.ShadowMaterial({opacity:.12}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;sc.add(ground);
+const vinyl=new T.MeshPhysicalMaterial({color:0xf8f6f8,roughness:.32,clearcoat:.6,clearcoatRoughness:.25,envMapIntensity:.55});
+const pink=vinyl.clone();pink.color.set(0xf3e4e9);
+const black=new T.MeshStandardMaterial({color:0x050507,roughness:.35,envMapIntensity:.1});
+const ell=(x,y,z,m)=>{const e=new T.Mesh(new T.SphereGeometry(1,48,32),m||vinyl);e.scale.set(x,y,z);return e};
+const smooth=(p,n)=>new T.SplineCurve(p.map(a=>new T.Vector2(a[0],a[1]))).getPoints(n).map(v=>new T.Vector2(Math.max(0,v.x),v.y));
+const bot=new T.Group();sc.add(bot);
+/* proporciones de la foto: torso enorme, cabeza pequeña */
+const prof=smooth([[0,1.39],[.5,1.46],[.85,1.6],[1.12,1.87],[1.22,2.2],[1.26,2.67],[1.22,3.2],[1.13,3.67],[1.0,4.14],[.88,4.54],[.72,4.88],[.4,5.09],[0,5.13]],100);
+bot.add(new T.Mesh(new T.LatheGeometry(prof,72),vinyl));
+const R=y=>prof.reduce((b,p)=>Math.abs(p.y-y)<Math.abs(b.y-y)?p:b).x;
+const seam=new T.Mesh(new T.TorusGeometry(R(3.71)+.004,.009,8,96),new T.MeshStandardMaterial({color:0xd6d1da,roughness:.6}));seam.rotation.x=Math.PI/2;seam.position.y=3.71;bot.add(seam);
+const lg=new T.Group(),ly=4.5,lr=R(ly);lg.position.set(lr*Math.sin(.6),ly,lr*Math.cos(.6));lg.lookAt(lg.position.x*2,ly,lg.position.z*2);
+lg.add(new T.Mesh(new T.RingGeometry(.11,.135,40),new T.MeshBasicMaterial({color:0xcfcbd5,side:T.DoubleSide})));
+lg.add(new T.Mesh(new T.CircleGeometry(.11,40),new T.MeshBasicMaterial({color:0xefedf2})));bot.add(lg);
+const legP=smooth([[0,1.75],[.45,1.7],[.55,1.4],[.55,.7],[.52,.3],[.45,.08],[0,0]],40);
+[-1,1].forEach(s=>{const l=new T.Mesh(new T.LatheGeometry(legP,40),pink);l.position.set(s*.52,0,.06);bot.add(l);const f=ell(.58,.15,.78,pink);f.position.set(s*.52,.12,.22);bot.add(f)});
+const head=new T.Group();head.position.y=4.85;bot.add(head);
+const hm=ell(.485,.335,.4);hm.position.y=.48;head.add(hm);
+const sz=x=>.4*Math.sqrt(Math.max(.01,1-(x/.485)**2-(.07/.335)**2));
+const eyes=[-.23,.23].map(x=>{const e=ell(.05,.06,.024,black);e.position.set(x,.55,sz(x)-.003);e.rotation.y=x*1.4;head.add(e);return e});
+const pts=[];for(let i=0;i<=12;i++){const x=-.23+.46*i/12;pts.push(new T.Vector3(x,.55,sz(x)+.002))}
+head.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),24,.008,6),black));
+const upP=smooth([[0,.46],[.2,.44],[.4,.34],[.54,.14],[.58,-.1],[.56,-.6],[.52,-1.1],[.5,-1.5]],40);
+const foP=smooth([[.5,.1],[.5,-.2],[.46,-.5],[.4,-.8],[.33,-1.05],[.27,-1.2],[0,-1.27]],40);
+function arm(s){
+ const p=new T.Group();p.position.set(s*.95,4.3,.05);
+ p.add(new T.Mesh(new T.LatheGeometry(upP,40),vinyl));
+ const e=new T.Group();e.position.y=-1.5;p.add(e);e.add(ell(.5,.5,.5));
+ e.add(new T.Mesh(new T.LatheGeometry(foP,40),vinyl));
+ const h=new T.Group();h.position.y=-1.2;e.add(h);
+ const palm=ell(.27,.24,.2);palm.position.y=-.1;h.add(palm);
+ const fs=[-.13,0,.13].map((x,i)=>{const f=ell(.085,.17,.09);f.position.set(x,-.32-(i===1?.03:0),.07);f.userData.x=x;h.add(f);return f});
+ const th=ell(.1,.17,.1);th.position.set(-s*.24,-.12,.1);th.rotation.z=s*.6;h.add(th);
+ bot.add(p);return{p,e,h,fs,th}}
+const L=arm(-1),Rr=arm(1);
+bot.traverse(o=>{if(o.isMesh)o.castShadow=true});
+let aud=null,speaking=false,phase="intro",started=false,waveUntil=0;
+const wave=s=>{waveUntil=performance.now()/1000+s};
+function intro(){
+ phase="intro";wave(4.5);
+ if(window.baymaxGreet)window.baymaxGreet(()=>{started=true;hint.style.display="none"},()=>{if(phase==="intro")hint.style.display="block"});
+ else hint.style.display="block"}
+const retry=()=>{if(phase==="intro"&&!started)intro()};
+addEventListener("pointerdown",retry,true);addEventListener("keydown",retry,true);
+let px=0,py=0,spx=0,spy=0;
+addEventListener("pointermove",e=>{px=e.clientX/innerWidth*2-1;py=e.clientY/innerHeight*2-1});
+addEventListener("pointerup",e=>{if(e.pointerType==="touch"){px=0;py=0}});
+cv.addEventListener("pointerdown",e=>{px=e.clientX/innerWidth*2-1;py=e.clientY/innerHeight*2-1;wave(2.5)});
+const size=()=>{const w=cv.clientWidth,h=cv.clientHeight;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
+new ResizeObserver(size).observe(cv);size();
+const tn=2*Math.tan(17.5*Math.PI/180),look=new T.Vector3(0,2.85,0),cp=new T.Vector3(0,3.1,10),hp=new T.Vector3();
+let nextBlink=1.5,blinkT=-9,wa=0;
+function loop(ms){
+ const t=ms/1000,w=t<waveUntil,br=Math.sin(t*1.6)*.008*k;
+ const full=Math.max(6.3/tn,5.2/(tn*cam.aspect));
+ const ty=2.85,td=full;
+ look.y+=(ty-look.y)*.05;cp.set(0,look.y+.25,cp.z+(td-cp.z)*.05);cam.position.copy(cp);cam.lookAt(look);
+ bot.scale.y=1+br;
+ /* cabeza: sigue el dedo o mouse con suavidad; mira la panza si la pantalla está abierta */
+ spx+=(px-spx)*.07;spy+=(py-spy)*.07;
+ cam.updateMatrixWorld();hp.set(0,5.3,0).project(cam);
+ let yaw=Math.max(-.7,Math.min(.7,(spx-hp.x)*.9)),pit=Math.max(-.35,Math.min(.35,(spy+hp.y)*.5));
+ {const us=window.baymaxState||"idle";if(speaking||us==="speaking")pit+=Math.sin(t*8)*.045*k;else if(us==="thinking")yaw+=Math.sin(t*2)*.14*k;else if(us==="listening")pit-=.1}
+ head.rotation.y+=(yaw-head.rotation.y)*.05;
+ head.rotation.x+=(pit-head.rotation.x)*.05;
+ head.rotation.z+=(-yaw*.08-head.rotation.z)*.05;
+ bot.rotation.y+=(yaw*.2-bot.rotation.y)*.04;
+ if(t>nextBlink){blinkT=t;nextBlink=t+2.5+Math.random()*3}
+ const bp=Math.min(1,(t-blinkT)/.2),open=.08+.92*Math.abs(bp*2-1);
+ eyes.forEach(e=>e.scale.y=.06*open);
+ wa+=((w?1:0)-wa)*.08;
+ L.p.rotation.z=(-.28+Math.sin(t*1.6)*.02*k)*(1-wa)-1.0*wa;
+ L.p.rotation.x=-.08;L.e.rotation.x=-.12*(1-wa);
+ L.e.rotation.z=(-2.39+Math.sin(t*7)*.3*Math.max(k,.5))*wa;
+ L.h.rotation.z=Math.sin(t*7+.9)*.22*wa;
+ L.fs.forEach(f=>{f.position.x=f.userData.x*(1+.6*wa);f.rotation.z=f.userData.x/.13*.28*wa});
+ L.th.position.x=.24*(1-2*wa);L.th.rotation.z=-.6*(1-2*wa);
+ Rr.p.rotation.z=.28+Math.sin(t*1.6+1)*.02*k;Rr.p.rotation.x=-.08;Rr.e.rotation.x=-.12;
+  r.render(sc,cam);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+
+/* ===== Conversación por voz, IA y memoria ===== */
+try{
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const mic=$("mic"),cap=$("cap"),typed=$("typed"),txt=$("txt");
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}};
+const cfg=n=>((window.BAYMAX_CONFIG&&window.BAYMAX_CONFIG[n])||"").trim();
+let ttsOff=false,greetBlob=null;
+const ttsUrl=()=>{if(ttsOff)return"";const t=cfg("TTS_URL");if(t)return t;const a=cfg("API_URL");return a?a.replace(/\/+$/,"")+"/tts":""};
+const ttsCheck=st=>{if([401,402,404,500,501].includes(st))ttsOff=true};
+const GREETING="Hola, soy Baymax, tu asistente personal de salud. ¿En qué puedo ayudarte?";
+
+/* memoria: se guarda en este navegador */
+const MK="baymax_mem_v1";
+let mem={name:"",facts:[],history:[]};
+try{Object.assign(mem,JSON.parse(LS(MK)||"{}"))}catch(e){}
+const saveMem=()=>LS(MK,JSON.stringify(mem));
+const addFact=f=>{f=String(f||"").trim().slice(0,160);if(!f)return;const low=f.toLowerCase();if(mem.facts.some(x=>x.toLowerCase()===low))return;mem.facts.push(f);if(mem.facts.length>30)mem.facts.shift()};
+
+/* estado visual */
+let chatOn=false,busy=false,rec=null,silent=0,spkTok=0;
+window.baymaxBusy=()=>chatOn||busy;
+function setState(s){window.baymaxState=s;mic.dataset.state=s;mic.setAttribute("aria-pressed",String(s==="listening"));
+ mic.setAttribute("aria-label",s==="listening"?"Baymax te está escuchando. Toca para parar":s==="thinking"?"Baymax está pensando":s==="speaking"?"Baymax está hablando. Toca para callarlo":"Hablar con Baymax")}
+function say(me,bx){cap.replaceChildren();if(me){const a=document.createElement("span");a.className="me";a.textContent=me;cap.appendChild(a)}if(bx){const b=document.createElement("span");b.className="bx";b.textContent=bx;cap.appendChild(b)}}
+
+/* ---- voz de salida ---- */
+let voice=null;
+function pickVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^es/i.test(v.lang));if(!vs.length)return null;
+ const score=v=>(/es[-_](MX|US|419|HN)/i.test(v.lang)?3:0)+(/natural|online|google/i.test(v.name)?2:0)+(/jorge|diego|pablo|raul|raúl|juan|carlos|male|hombre/i.test(v.name)?2:0);
+ return vs.sort((a,b)=>score(b)-score(a))[0]}
+if("speechSynthesis" in window){voice=pickVoice();speechSynthesis.onvoiceschanged=()=>{voice=pickVoice()}}
+function stopSpeech(){spkTok++;try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}if(aud){try{aud.pause()}catch(e){}}speaking=false}
+function synth(text,tok){return new Promise(done=>{
+ if(!("speechSynthesis" in window))return done();
+ speechSynthesis.cancel();
+ const parts=(text.match(/[^.!?¡¿\n]+[.!?]*/g)||[text]).map(s=>s.trim()).filter(Boolean);let i=0;
+ const next=()=>{if(tok!==spkTok||i>=parts.length)return done();
+  const u=new SpeechSynthesisUtterance(parts[i++]);u.lang=voice?voice.lang:"es-419";if(voice)u.voice=voice;u.pitch=.75;u.rate=.88;
+  u.onend=next;u.onerror=next;speechSynthesis.speak(u)};
+ next()})}
+async function playBlob(b,tok){return new Promise((res,rej)=>{const url=URL.createObjectURL(b);const a=aud=new Audio(url);let fin=false;
+ const done=f=>{if(fin)return;fin=true;URL.revokeObjectURL(url);f()};
+ a.onended=()=>done(res);a.onpause=()=>{if(!a.ended)done(res)};a.onerror=()=>done(()=>rej(new Error("audio")));
+ a.play().catch(e=>done(()=>rej(e)))})}
+function chunkText(text){
+ const parts=(text.match(/[^.!?\n]+[.!?]*/g)||[text]).map(s=>s.trim()).filter(Boolean),out=[];let cur="";
+ const push=s=>{while(s.length>380){let i=s.lastIndexOf(" ",380);if(i<100)i=380;out.push(s.slice(0,i).trim());s=s.slice(i).trim()}return s};
+ for(const s of parts){if(cur&&(cur+" "+s).length>300){out.push(push(cur));cur=s}else cur=cur?cur+" "+s:s}
+ if(cur)out.push(push(cur));return out.filter(Boolean)}
+async function speak(text){
+ stopSpeech();const tok=spkTok;setState("speaking");speaking=true;
+ try{
+  const tts=ttsUrl();
+  if(tts){
+   const chunks=chunkText(text);let i=0;
+   const get=t=>fetch(tts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t})}).then(async r=>{if(!r.ok){ttsCheck(r.status);throw new Error("tts")}return r.blob()});
+   try{
+    let nxt=get(chunks[0]);nxt.catch(()=>{});
+    for(;i<chunks.length;i++){
+     const blob=await nxt;if(tok!==spkTok)return;
+     if(i+1<chunks.length){nxt=get(chunks[i+1]);nxt.catch(()=>{})}
+     await playBlob(blob,tok);if(tok!==spkTok)return}
+    return
+   }catch(e){if(tok!==spkTok)return;text=chunks.slice(i).join(" ")}}
+  await synth(text,tok)
+ }finally{if(tok===spkTok)speaking=false}}
+
+/* ---- saludo corto al entrar ---- */
+function greetBrowser(ok,blocked){
+ if(!("speechSynthesis" in window)){phase="done";ok&&ok();return}
+ speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(GREETING);u.lang=voice?voice.lang:"es-419";if(voice)u.voice=voice;u.pitch=.75;u.rate=.88;
+ u.onstart=()=>{speaking=true;phase="done";ok&&ok()};
+ u.onend=()=>{speaking=false;say("","Toca el micrófono y háblame.")};
+ u.onerror=e=>{speaking=false;if(e.error==="not-allowed")blocked&&blocked()};
+ speechSynthesis.speak(u)}
+window.baymaxGreet=(ok,blocked)=>{
+ (async()=>{
+  const tts=ttsUrl();
+  if(tts){
+   try{
+    if(!greetBlob){const r=await fetch(tts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:GREETING})});
+     if(!r.ok){ttsCheck(r.status);throw new Error("tts")}greetBlob=await r.blob()}
+    stopSpeech();const url=URL.createObjectURL(greetBlob);const a=aud=new Audio(url);
+    a.onplaying=()=>{speaking=true;phase="done";ok&&ok()};
+    a.onended=()=>{speaking=false;URL.revokeObjectURL(url);say("","Toca el micrófono y háblame.")};
+    await a.play();return
+   }catch(e){if(e&&e.name==="NotAllowedError"){blocked&&blocked();return}}
+  }
+  greetBrowser(ok,blocked)
+ })();
+ return true};
+
+/* ---- cerebro ---- */
+function localReply(t){
+ const s=t.toLowerCase();let m;
+ if((m=s.match(/(?:me llamo|mi nombre es|soy)\s+([a-záéíóúñ]{2,20})/i))){mem.name=m[1][0].toUpperCase()+m[1].slice(1);return{reply:"Mucho gusto, "+mem.name+". Soy Baymax, tu asistente personal de salud."}}
+ if(/gracias/.test(s))return{reply:"De nada. Estoy aquí para cuidarte."};
+ if(/adi[oó]s|hasta luego|nos vemos/.test(s))return{reply:"Estoy satisfecho con mis cuidados. Hasta luego."};
+ if(/c[oó]mo te llamas|qui[eé]n eres/.test(s))return{reply:"Soy Baymax, tu asistente personal de salud."};
+ if(/c[oó]mo estoy|mi nombre/.test(s)&&mem.name)return{reply:"Te llamas "+mem.name+"."};
+ if(/me duele|dolor|mareo|fiebre|enferm|mal/.test(s))return{reply:"Siento que no te encuentres bien. Cuéntame dónde sientes la molestia. Si es muy fuerte, busca ayuda médica."};
+ if(/hola|buen[oa]s/.test(s))return{reply:"Hola"+(mem.name?", "+mem.name:"")+". ¿Cómo te sientes hoy?"};
+ return{reply:"Te escucho, pero todavía no estoy conectado a mi cerebro en línea, así que por ahora solo entiendo frases básicas.",offline:true}}
+async function ask(text){
+ const history=mem.history.slice(-12);
+ mem.history.push({role:"user",text});
+ let out=null;const api=cfg("API_URL");
+ if(api){
+  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),25000);
+  try{
+   const r=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},signal:ctl.signal,
+    body:JSON.stringify({message:text,history,memory:{name:mem.name,facts:mem.facts},now:{text:new Date().toLocaleString("es",{dateStyle:"full",timeStyle:"short"}),tz:Intl.DateTimeFormat().resolvedOptions().timeZone},locOn:locOn(),loc:locOn()?readLoc():null})});
+   let j=null;try{j=await r.json()}catch(e){}
+   if(r.ok&&j)out=j;
+   else if(j&&typeof j.reply==="string"&&j.reply)out={reply:j.reply};
+   else throw new Error("HTTP "+r.status);
+  }catch(e){out={reply:"No pude conectarme con mi cerebro en línea. Puede ser el internet o la configuración del servidor. Inténtalo otra vez en un momento."}}
+  finally{clearTimeout(to)}
+ }else out=localReply(text);
+ const reply=String(out.reply||"Perdona, no logré pensar una respuesta.").trim();
+ if(out.name&&typeof out.name==="string")mem.name=out.name.trim().slice(0,30);
+ if(Array.isArray(out.remember))out.remember.forEach(addFact);
+ mem.history.push({role:"model",text:reply});mem.history=mem.history.slice(-24);saveMem();
+ return reply}
+
+/* ---- escuchar ---- */
+function listen(){
+ if(!SR||!chatOn)return;
+ const r=rec=new SR();r.lang="es-419";r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+ let last="",fatal=false;
+ setState("listening");
+ r.onresult=e=>{last=[...e.results].map(x=>x[0].transcript).join(" ").trim();say(last,"")};
+ r.onerror=e=>{
+  if(e.error==="not-allowed"||e.error==="service-not-allowed"){fatal=true;stopChat("Permite el micrófono en el navegador para que Baymax te escuche.")}
+  else if(e.error==="network"){fatal=true;stopChat("El reconocimiento de voz necesita internet. Prueba de nuevo o escribe.");showTyped()}
+  else if(e.error==="audio-capture"){fatal=true;stopChat("No encuentro un micrófono conectado.")}};
+ r.onend=()=>{if(fatal||rec!==r)return;rec=null;
+  if(last){silent=0;handle(last)}
+  else if(chatOn){silent++;if(silent>=2)stopChat("No te escuché. Toca el micrófono cuando quieras hablar.");else listen()}};
+ try{r.start()}catch(e){stopChat("No pude abrir el micrófono.")}}
+async function handle(text,once){
+ busy=true;setState("thinking");say(text,"…");
+ const reply=(await localCmd(text))||await ask(text);
+ if(!chatOn&&!once){busy=false;setState("idle");return}
+ say(text,reply);await speak(reply);
+ busy=false;
+ if(chatOn&&!once)listen();else setState("idle")}
+function stopChat(msg){chatOn=false;busy=false;silent=0;if(rec){const r=rec;rec=null;try{r.abort()}catch(e){}}stopSpeech();setState("idle");if(msg)say("",msg)}
+function interrupt(){stopSpeech();phase="done";started=true;hint.style.display="none"}
+function showTyped(){typed.hidden=false}
+mic.onclick=()=>{
+ if(chatOn||busy){stopChat();return}
+ if(!SR){showTyped();say("","Este navegador no sabe escuchar voz. Escríbele a Baymax o usa Chrome o Edge.");txt.focus();return}
+ interrupt();chatOn=true;silent=0;say("","");listen()};
+typed.onsubmit=e=>{e.preventDefault();const t=txt.value.trim();if(!t||busy)return;txt.value="";interrupt();handle(t,true)};
+if(!SR)showTyped();
+
+/* ---- ubicación (solo si la persona lo pide: "usa mi ubicación") ---- */
+const locOn=()=>LS("bx_loc_on")==="1";
+function readLoc(){try{const o=JSON.parse(LS("bx_loc")||"null");return o&&typeof o.lat==="number"&&typeof o.lon==="number"?o:null}catch(e){return null}}
+function refreshLoc(done){
+ if(!("geolocation" in navigator)){done&&done(false);return}
+ navigator.geolocation.getCurrentPosition(
+  p=>{LS("bx_loc",JSON.stringify({lat:+p.coords.latitude.toFixed(2),lon:+p.coords.longitude.toFixed(2),t:Date.now()}));done&&done(true)},
+  ()=>{done&&done(false)},{maximumAge:600000,timeout:12000})}
+if(locOn()){const o=readLoc();if(!o||Date.now()-o.t>1800000)refreshLoc()}
+/* ---- comandos de voz propios (no pasan por la IA) ---- */
+const FORGET_RE=/(borra|olvida|elimina)\w*\s+(todo\s+)?(lo\s+que\s+(sabes|recuerdas|te\s+(dije|cont[eé]))|tu\s+memoria|mi\s+nombre|mis\s+datos|mis\s+recuerdos)|b[oó]rrame\s+de\s+tu\s+memoria|olvida\s+todo(\s+de\s+m[ií])?\s*$/i;
+const LOC_OFF_RE=/(deja|dejar|para|parar|quita|quitar|desactiva|desactivar|apaga|apagar)\w*\s+(de\s+)?(usar\s+)?(mi\s+|la\s+)?ubicaci[oó]n/i;
+const LOC_ON_RE=/(usa|usar|activa|activar|comparte|compartir|permite|permitir|toma|tomar)\w*\s+(de\s+)?(mi\s+|la\s+)?ubicaci[oó]n/i;
+async function localCmd(t){
+ if(FORGET_RE.test(t)){mem={name:"",facts:[],history:[]};LS(MK,null);return"Listo, ya olvidé lo que me habías contado."}
+ if(LOC_OFF_RE.test(t)){LS("bx_loc_on",null);LS("bx_loc",null);return"Listo, ya no uso tu ubicación."}
+ if(LOC_ON_RE.test(t))return await new Promise(res=>refreshLoc(ok=>{
+  if(ok){LS("bx_loc_on","1");res("Listo, ya puedo usar tu ubicación para el clima y los lugares cercanos.")}
+  else res("No pude obtener tu ubicación. Revisa que el navegador te deje compartirla y que la página tenga https.")}));
+ return null}
+}catch(e){console.error("Baymax voz:",e)}
+
+intro();
+}catch(e){document.body.insertAdjacentHTML("beforeend","<p style='position:fixed;inset:auto 0 40%;text-align:center'>Tu navegador no pudo mostrar a Baymax en 3D.</p>")}
+})();
+</script>
+</body>
+</html>
