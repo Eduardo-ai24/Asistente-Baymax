@@ -271,11 +271,9 @@ async function ask(text){
   try{
    const r=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},signal:ctl.signal,
     body:JSON.stringify({message:text,history,memory:{name:mem.name,facts:mem.facts},now:{text:new Date().toLocaleString("es",{dateStyle:"full",timeStyle:"short"}),tz:Intl.DateTimeFormat().resolvedOptions().timeZone},locOn:locOn(),loc:locOn()?readLoc():null})});
-   let j=null;try{j=await r.json()}catch(e){}
-   if(r.ok&&j)out=j;
-   else if(j&&typeof j.reply==="string"&&j.reply)out={reply:j.reply};
-   else throw new Error("HTTP "+r.status);
-  }catch(e){out={reply:"No pude conectarme con mi cerebro en línea. Puede ser el internet o la configuración del servidor. Inténtalo otra vez en un momento."}}
+   if(!r.ok)throw new Error("HTTP "+r.status);
+   out=await r.json();
+  }catch(e){out={reply:"No pude conectarme con mi cerebro en línea. Revisa la dirección en los ajustes e inténtalo otra vez."}}
   finally{clearTimeout(to)}
  }else out=localReply(text);
  const reply=String(out.reply||"Perdona, no logré pensar una respuesta.").trim();
@@ -341,24 +339,6 @@ async function localCmd(t){
 intro();
 }catch(e){document.body.insertAdjacentHTML("beforeend","<p style='position:fixed;inset:auto 0 40%;text-align:center'>Tu navegador no pudo mostrar a Baymax en 3D.</p>")}
 })();
-</script>
-<button id="pbBtn" style="position:fixed;top:12px;left:12px;z-index:99999;padding:12px 16px;border:0;border-radius:10px;background:#c8372d;color:#fff;font-size:16px">Probar conexión</button>
-<pre id="pbOut" style="display:none;position:fixed;top:66px;left:12px;right:12px;max-height:60vh;overflow:auto;z-index:99999;background:#111;color:#fff;padding:12px;border-radius:10px;white-space:pre-wrap;font-size:13px"></pre>
-<script>
-document.getElementById("pbBtn").onclick=async function(){
- const o=document.getElementById("pbOut"),u=((window.BAYMAX_CONFIG||{}).API_URL||"").replace(/\/+$/,"");
- o.style.display="block";o.textContent="Probando... (espera hasta 1 minuto)\nDirección: "+(u||"VACÍA");
- if(!u)return;
- for(const [n,p,b] of [["CEREBRO","",{message:"hola",history:[],memory:{}}],["VOZ","/tts",{text:"hola"}]]){
-  const t=Date.now(),c=new AbortController(),to=setTimeout(()=>c.abort(),30000);
-  try{const r=await fetch(u+p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b),signal:c.signal});
-   const x=(p&&r.ok)?"audio recibido":(await r.text()).slice(0,300);
-   o.textContent+="\n\n"+n+": código "+r.status+" en "+(Date.now()-t)/1000+" s\n"+x}
-  catch(e){o.textContent+="\n\n"+n+": ERROR "+e.name+" - "+e.message}
-  finally{clearTimeout(to)}
- }
- o.textContent+="\n\nFIN. Toma captura."
-};
 </script>
 </body>
 </html>
