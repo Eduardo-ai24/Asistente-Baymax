@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Baymax</title>
+<title>Baymax AI</title>
 <meta name="claude:search" content="Baymax en 3D, el asistente de salud de Big Hero 6, con voz. Saluda al entrar, escucha por el micrófono y responde cualquier pregunta con su propia voz usando inteligencia artificial, con memoria de lo que le cuentas. Estilo asistente de voz tipo Siri, con Baymax blanco sobre fondo lila.">
 <style>
 :root{--top:#f7eff4;--bot:#d6d0e8;--hint:#3a3340;--card:rgba(255,255,255,.86)}
@@ -20,7 +20,13 @@ body{background:linear-gradient(var(--top),var(--bot));overflow:hidden;font-fami
 
 #ui{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;gap:10px;padding:0 16px;pointer-events:none}
 #ui>*{pointer-events:auto}
-#cap{margin:0;max-width:min(560px,100%);max-height:30vh;overflow:auto;background:var(--card);color:var(--hint);border-radius:18px;padding:10px 16px;line-height:1.4;text-align:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#chatlog{width:min(680px,100%);max-height:26vh;overflow:auto;display:flex;flex-direction:column;gap:7px;padding:4px 2px;scrollbar-width:thin}
+.bubble{max-width:88%;padding:9px 13px;border-radius:16px;background:var(--card);color:var(--hint);font-size:.9rem;line-height:1.38;box-shadow:0 3px 14px rgba(30,20,40,.06);white-space:pre-wrap;overflow-wrap:anywhere}
+.bubble.user{align-self:flex-end;background:#f8d56a;color:#342d35;border-bottom-right-radius:5px}
+.bubble.bot{align-self:flex-start;border-bottom-left-radius:5px}
+.source-list{align-self:flex-start;display:flex;flex-wrap:wrap;gap:6px;max-width:92%}
+.source-list a{font-size:.75rem;color:var(--hint);background:var(--card);border:1px solid rgba(80,70,90,.18);border-radius:10px;padding:6px 9px;text-decoration:underline;overflow-wrap:anywhere}
+#cap{margin:0;max-width:min(680px,100%);max-height:12vh;overflow:auto;background:var(--card);color:var(--hint);border-radius:18px;padding:8px 14px;line-height:1.4;text-align:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 #cap:empty{display:none}
 #cap .me{display:block;font-size:.9rem;opacity:.75}
 #cap .bx{display:block;font-size:1.05rem;font-weight:700}
@@ -37,15 +43,29 @@ body{background:linear-gradient(var(--top),var(--bot));overflow:hidden;font-fami
 @keyframes ring{0%{box-shadow:0 0 0 0 rgba(200,55,45,.5)}100%{box-shadow:0 0 0 18px rgba(200,55,45,0)}}
 @media (prefers-reduced-motion:reduce){#mic{animation:none!important}}
 #mic:focus-visible,#typed :focus-visible{outline:3px solid #c8372d;outline-offset:3px}
+/* Panel híbrido de conversación */
+#tools{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;width:min(560px,100%)}
+#tools select,#tools button{font:inherit;font-size:.82rem;border:1px solid rgba(70,60,80,.25);border-radius:12px;padding:8px 10px;background:var(--card);color:var(--hint);backdrop-filter:blur(8px)}
+#tools button{cursor:pointer;font-weight:700}#files{display:none}#filelist{max-width:min(560px,100%);font-size:.78rem;color:var(--hint);text-align:center}
+#typed input{font-size:16px}#cap{max-width:min(680px,100%)}
+@media(min-width:760px){#ui{left:auto;right:24px;bottom:24px;width:min(680px,calc(100% - 48px));align-items:stretch}#bar{justify-content:center}}
 </style>
 </head>
 <body>
-<h1 class="sr">Baymax, tu asistente personal de salud</h1>
+<h1 class="sr">Baymax AI, tu asistente personal</h1>
 <canvas id="cv" role="img" aria-label="Baymax en 3D saludando con la mano"></canvas>
 <p id="hint">Toca la pantalla para que Baymax te salude</p>
 <div id="ui">
+ <div id="chatlog" role="log" aria-label="Conversación con Baymax" aria-live="polite"></div>
  <p id="cap" aria-live="polite"></p>
- <form id="typed" hidden><input id="txt" type="text" placeholder="Escríbele a Baymax" aria-label="Escribe tu mensaje" autocomplete="off"><button type="submit">Enviar</button></form>
+ <div id="tools">
+  <label class="sr" for="provider">Modelo de inteligencia artificial</label>
+  <select id="provider" aria-label="Modelo de inteligencia artificial"><option value="gemini">Gemini</option><option value="openai">ChatGPT / OpenAI</option><option value="claude">Claude</option><option value="compatible">Otro proveedor compatible</option></select>
+  <button id="attach" type="button">＋ Adjuntar</button>
+  <input id="files" type="file" multiple accept="image/*,application/pdf,.txt,.md,.csv,.json,.docx,.pptx,.xlsx,.xls">
+ </div>
+ <div id="filelist" aria-live="polite"></div>
+ <form id="typed"><input id="txt" type="text" placeholder="Escríbele a Baymax" aria-label="Escribe tu mensaje" autocomplete="off"><button type="submit">Enviar</button></form>
  <div id="bar">
   <button id="mic" type="button" data-state="idle" aria-pressed="false" aria-label="Hablar con Baymax"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
  </div>
@@ -55,11 +75,15 @@ body{background:linear-gradient(var(--top),var(--bot));overflow:hidden;font-fami
 <script>
 /* Configuración fija para todas las personas. Solo se cambia editando este archivo. */
 window.BAYMAX_CONFIG={
- API_URL:"https://super-shadow-19d5.ec18022005.workers.dev",   /* dirección de tu Worker, ej: https://baymax.tuusuario.workers.dev */
- TTS_URL:""    /* dirección del servidor de voz (opcional), ej: http://localhost:5005/tts */
+ API_URL:"https://super-shadow-19d5.ec18022005.workers.dev",
+ TTS_URL:""
 };
 </script>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
 <script>
 (function(){
 const $=id=>document.getElementById(id),hint=$("hint");
@@ -161,7 +185,10 @@ requestAnimationFrame(loop);
 /* ===== Conversación por voz, IA y memoria ===== */
 try{
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const mic=$("mic"),cap=$("cap"),typed=$("typed"),txt=$("txt");
+const mic=$("mic"),cap=$("cap"),typed=$("typed"),txt=$("txt"),provider=$("provider"),fileInput=$("files"),fileList=$("filelist");
+const pendingFiles=[];
+$("attach").onclick=()=>fileInput.click();
+fileInput.onchange=()=>{for(const f of [...fileInput.files]){if(f.size>12*1024*1024){say("","El archivo "+f.name+" supera el límite de 12 MB.");continue}if(pendingFiles.length>=4){say("","Puedes adjuntar hasta cuatro archivos por mensaje.");break}if(!pendingFiles.some(x=>x.name===f.name&&x.size===f.size))pendingFiles.push(f)}fileInput.value="";fileList.textContent=pendingFiles.map(f=>f.name).join(" · ")};
 const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}};
 const cfg=n=>((window.BAYMAX_CONFIG&&window.BAYMAX_CONFIG[n])||"").trim();
 let ttsOff=false,greetBlob=null;
@@ -173,6 +200,7 @@ const GREETING="Hola, soy Baymax, tu asistente personal de salud. ¿En qué pued
 const MK="baymax_mem_v1";
 let mem={name:"",facts:[],history:[]};
 try{Object.assign(mem,JSON.parse(LS(MK)||"{}"))}catch(e){}
+const chatlog=$("chatlog");(mem.history||[]).slice(-10).forEach(h=>addBubble(String(h.text||""),h.role==="user"?"user":"bot"));
 const saveMem=()=>LS(MK,JSON.stringify(mem));
 const addFact=f=>{f=String(f||"").trim().slice(0,160);if(!f)return;const low=f.toLowerCase();if(mem.facts.some(x=>x.toLowerCase()===low))return;mem.facts.push(f);if(mem.facts.length>30)mem.facts.shift()};
 
@@ -181,7 +209,9 @@ let chatOn=false,busy=false,rec=null,silent=0,spkTok=0;
 window.baymaxBusy=()=>chatOn||busy;
 function setState(s){window.baymaxState=s;mic.dataset.state=s;mic.setAttribute("aria-pressed",String(s==="listening"));
  mic.setAttribute("aria-label",s==="listening"?"Baymax te está escuchando. Toca para parar":s==="thinking"?"Baymax está pensando":s==="speaking"?"Baymax está hablando. Toca para callarlo":"Hablar con Baymax")}
-function say(me,bx){cap.replaceChildren();if(me){const a=document.createElement("span");a.className="me";a.textContent=me;cap.appendChild(a)}if(bx){const b=document.createElement("span");b.className="bx";b.textContent=bx;cap.appendChild(b)}}
+function addBubble(text,kind){if(!text)return;const el=document.createElement("div");el.className="bubble "+kind;el.textContent=text;chatlog.appendChild(el);while(chatlog.children.length>28)chatlog.firstElementChild.remove();chatlog.scrollTop=chatlog.scrollHeight}
+function say(me,bx){cap.replaceChildren();if(me){const a=document.createElement("span");a.className="me";a.textContent=me;cap.appendChild(a)}if(bx){const b=document.createElement("span");b.className="bx";b.textContent=bx;cap.appendChild(b)}if(me&&bx&&bx!=="…"){addBubble(me,"user");addBubble(bx,"bot")}}
+function addSources(items){const safe=(items||[]).filter(x=>x&&/^https:\/\//i.test(x.url||""));if(!safe.length)return;const wrap=document.createElement("div");wrap.className="source-list";safe.slice(0,8).forEach(x=>{const a=document.createElement("a");a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=x.title||new URL(x.url).hostname;wrap.appendChild(a)});chatlog.appendChild(wrap);chatlog.scrollTop=chatlog.scrollHeight}
 
 /* ---- voz de salida ---- */
 let voice=null;
@@ -262,15 +292,43 @@ function localReply(t){
  if(/me duele|dolor|mareo|fiebre|enferm|mal/.test(s))return{reply:"Siento que no te encuentres bien. Cuéntame dónde sientes la molestia. Si es muy fuerte, busca ayuda médica."};
  if(/hola|buen[oa]s/.test(s))return{reply:"Hola"+(mem.name?", "+mem.name:"")+". ¿Cómo te sientes hoy?"};
  return{reply:"Te escucho, pero todavía no estoy conectado a mi cerebro en línea, así que por ahora solo entiendo frases básicas.",offline:true}}
-async function ask(text){
+async function filePayload(file){
+ let actual=file;
+ if(file.type==="image/heic"||file.type==="image/heif"||/[.]hei[cf]$/i.test(file.name)){
+  if(!window.heic2any)throw new Error("No pude convertir esta foto HEIC. Expórtala como JPG o PNG y vuelve a adjuntarla.");
+  const converted=await heic2any({blob:file,toType:"image/jpeg",quality:.9});
+  actual=new File([Array.isArray(converted)?converted[0]:converted],file.name.replace(/[.]hei[cf]$/i,".jpg"),{type:"image/jpeg"});
+ }
+ const allowed=["image/jpeg","image/png","image/webp","image/gif","application/pdf","text/plain","text/markdown","text/csv","application/json","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.presentationml.presentation","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.ms-excel"];
+ if(!allowed.includes(actual.type)&&!/[.]((txt)|(md)|(csv)|(json)|(docx)|(pptx)|(xlsx)|(xls))$/i.test(actual.name))throw new Error("Tipo de archivo no admitido: "+actual.name);
+ const bytes=new Uint8Array(await actual.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+ const base64=btoa(binary);let extractedText="";
+ if(/^(text\/|application\/json)/i.test(actual.type)||/[.](txt|md|csv|json)$/i.test(actual.name))extractedText=await actual.text();
+ else if(/[.]docx$/i.test(actual.name)){
+  if(!window.mammoth)throw new Error("Para leer DOCX, vuelve a cargar la página con conexión a internet.");
+  const result=await mammoth.extractRawText({arrayBuffer:await actual.arrayBuffer()});extractedText=result.value;
+ }else if(/[.](xlsx|xls)$/i.test(actual.name)){
+  if(!window.XLSX)throw new Error("No pude cargar el lector de Excel. Vuelve a cargar la página con internet.");
+  const wb=XLSX.read(await actual.arrayBuffer(),{type:"array"});
+  extractedText=wb.SheetNames.map(n=>"HOJA: "+n+"\n"+XLSX.utils.sheet_to_csv(wb.Sheets[n])).join("\n\n");
+ }else if(/[.]pptx$/i.test(actual.name)){
+  if(!window.JSZip)throw new Error("No pude cargar el lector de PowerPoint. Vuelve a cargar la página con internet.");
+  const zip=await JSZip.loadAsync(await actual.arrayBuffer());
+  const slides=Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/i.test(n)).sort((a,b)=>Number(a.match(/slide(\d+)/i)[1])-Number(b.match(/slide(\d+)/i)[1]));
+  const texts=[];for(let i=0;i<slides.length;i++){const xml=await zip.file(slides[i]).async("text");const doc=new DOMParser().parseFromString(xml,"application/xml");texts.push("DIAPOSITIVA "+(i+1)+": "+[...doc.getElementsByTagName("a:t")].map(n=>n.textContent).join(" "));}
+  extractedText=texts.join("\n\n");
+ }
+ return {name:actual.name,type:actual.type||"application/octet-stream",data:base64,text:extractedText.slice(0,120000)};
+}
+async function ask(text,files=[]){
  const history=mem.history.slice(-12);
  mem.history.push({role:"user",text});
  let out=null;const api=cfg("API_URL");
  if(api){
-  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),25000);
+  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),90000);
   try{
    const r=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},signal:ctl.signal,
-    body:JSON.stringify({message:text,history,memory:{name:mem.name,facts:mem.facts},now:{text:new Date().toLocaleString("es",{dateStyle:"full",timeStyle:"short"}),tz:Intl.DateTimeFormat().resolvedOptions().timeZone},locOn:locOn(),loc:locOn()?readLoc():null})});
+    body:JSON.stringify({message:text,provider:provider.value,files,history,memory:{name:mem.name,facts:mem.facts},now:{text:new Date().toLocaleString("es",{dateStyle:"full",timeStyle:"short"}),tz:Intl.DateTimeFormat().resolvedOptions().timeZone},locOn:locOn(),loc:locOn()?readLoc():null})});
    let j=null;try{j=await r.json()}catch(e){}
    if(r.ok&&j)out=j;
    else if(j&&typeof j.reply==="string"&&j.reply)out={reply:j.reply};
@@ -282,7 +340,7 @@ async function ask(text){
  if(out.name&&typeof out.name==="string")mem.name=out.name.trim().slice(0,30);
  if(Array.isArray(out.remember))out.remember.forEach(addFact);
  mem.history.push({role:"model",text:reply});mem.history=mem.history.slice(-24);saveMem();
- return reply}
+ return {reply,sources:Array.isArray(out.sources)?out.sources:[]}}
 
 /* ---- escuchar ---- */
 function listen(){
@@ -299,11 +357,13 @@ function listen(){
   if(last){silent=0;handle(last)}
   else if(chatOn){silent++;if(silent>=2)stopChat("No te escuché. Toca el micrófono cuando quieras hablar.");else listen()}};
  try{r.start()}catch(e){stopChat("No pude abrir el micrófono.")}}
-async function handle(text,once){
+async function handle(text,once,attached=[]){
  busy=true;setState("thinking");say(text,"…");
- const reply=(await localCmd(text))||await ask(text);
+ let result;
+ try{const payload=[];for(const f of attached)payload.push(await filePayload(f));result=(await localCmd(text))||await ask(text,payload)}catch(e){result="No pude preparar el archivo. "+e.message}
  if(!chatOn&&!once){busy=false;setState("idle");return}
- say(text,reply);await speak(reply);
+ const reply=typeof result==="string"?result:String(result.reply||"No logré responder.");
+ say(text,reply);if(result&&typeof result==="object")addSources(result.sources);await speak(reply);
  busy=false;
  if(chatOn&&!once)listen();else setState("idle")}
 function stopChat(msg){chatOn=false;busy=false;silent=0;if(rec){const r=rec;rec=null;try{r.abort()}catch(e){}}stopSpeech();setState("idle");if(msg)say("",msg)}
@@ -313,8 +373,9 @@ mic.onclick=()=>{
  if(chatOn||busy){stopChat();return}
  if(!SR){showTyped();say("","Este navegador no sabe escuchar voz. Escríbele a Baymax o usa Chrome o Edge.");txt.focus();return}
  interrupt();chatOn=true;silent=0;say("","");listen()};
-typed.onsubmit=e=>{e.preventDefault();const t=txt.value.trim();if(!t||busy)return;txt.value="";interrupt();handle(t,true)};
+typed.onsubmit=e=>{e.preventDefault();if(busy)return;const t=txt.value.trim(),files=pendingFiles.splice(0);if(!t&&!files.length)return;txt.value="";fileList.textContent="";interrupt();handle(t||"Analiza los archivos adjuntos y explícame su contenido.",true,files)};
 if(!SR)showTyped();
+showTyped();
 
 /* ---- ubicación (solo si la persona lo pide: "usa mi ubicación") ---- */
 const locOn=()=>LS("bx_loc_on")==="1";
