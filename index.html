@@ -166,7 +166,7 @@ const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?lo
 const cfg=n=>((window.BAYMAX_CONFIG&&window.BAYMAX_CONFIG[n])||"").trim();
 let ttsOff=false,greetBlob=null;
 const ttsUrl=()=>{if(ttsOff)return"";const t=cfg("TTS_URL");if(t)return t;const a=cfg("API_URL");return a?a.replace(/\/+$/,"")+"/tts":""};
-const ttsCheck=st=>{if([401,402,404,500,501].includes(st))ttsOff=true};
+const ttsCheck=r=>{const bad=!r.ok||/json|text/i.test(r.headers.get("content-type")||"");if(bad&&(!cfg("TTS_URL")||[401,402,404,500,501].includes(r.status)))ttsOff=true;return bad};
 const GREETING="Hola, soy Baymax, tu asistente personal de salud. ¿En qué puedo ayudarte?";
 
 /* memoria: se guarda en este navegador */
@@ -177,7 +177,7 @@ const saveMem=()=>LS(MK,JSON.stringify(mem));
 const addFact=f=>{f=String(f||"").trim().slice(0,160);if(!f)return;const low=f.toLowerCase();if(mem.facts.some(x=>x.toLowerCase()===low))return;mem.facts.push(f);if(mem.facts.length>30)mem.facts.shift()};
 
 /* estado visual */
-let chatOn=false,busy=false,rec=null,silent=0,spkTok=0;
+let chatOn=false,busy=false,rec=null,silent=0,spkTok=0,turn=0;
 window.baymaxBusy=()=>chatOn||busy;
 function setState(s){window.baymaxState=s;mic.dataset.state=s;mic.setAttribute("aria-pressed",String(s==="listening"));
  mic.setAttribute("aria-label",s==="listening"?"Baymax te está escuchando. Toca para parar":s==="thinking"?"Baymax está pensando":s==="speaking"?"Baymax está hablando. Toca para callarlo":"Hablar con Baymax")}
@@ -213,7 +213,7 @@ async function speak(text){
   const tts=ttsUrl();
   if(tts){
    const chunks=chunkText(text);let i=0;
-   const get=t=>fetch(tts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t})}).then(async r=>{if(!r.ok){ttsCheck(r.status);throw new Error("tts")}return r.blob()});
+   const get=t=>fetch(tts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t})}).then(async r=>{if(ttsCheck(r))throw new Error("tts");return r.blob()});
    try{
     let nxt=get(chunks[0]);nxt.catch(()=>{});
     for(;i<chunks.length;i++){
@@ -240,32 +240,32 @@ window.baymaxGreet=(ok,blocked)=>{
   if(tts){
    try{
     if(!greetBlob){const r=await fetch(tts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:GREETING})});
-     if(!r.ok){ttsCheck(r.status);throw new Error("tts")}greetBlob=await r.blob()}
+     if(ttsCheck(r))throw new Error("tts");greetBlob=await r.blob()}
+    if(phase!=="intro")return;
     stopSpeech();const url=URL.createObjectURL(greetBlob);const a=aud=new Audio(url);
     a.onplaying=()=>{speaking=true;phase="done";ok&&ok()};
     a.onended=()=>{speaking=false;URL.revokeObjectURL(url);say("","Toca el micrófono y háblame.")};
     await a.play();return
    }catch(e){if(e&&e.name==="NotAllowedError"){blocked&&blocked();return}}
   }
-  greetBrowser(ok,blocked)
+  if(phase==="intro")greetBrowser(ok,blocked)
  })();
  return true};
 
 /* ---- cerebro ---- */
 function localReply(t){
  const s=t.toLowerCase();let m;
- if((m=s.match(/(?:me llamo|mi nombre es|soy)\s+([a-záéíóúñ]{2,20})/i))){mem.name=m[1][0].toUpperCase()+m[1].slice(1);return{reply:"Mucho gusto, "+mem.name+". Soy Baymax, tu asistente personal de salud."}}
+ if((m=s.match(/(?:me llamo|mi nombre es)\s+([a-záéíóúñ]{2,20})/i))){mem.name=m[1][0].toUpperCase()+m[1].slice(1);return{reply:"Mucho gusto, "+mem.name+". Soy Baymax, tu asistente personal de salud."}}
  if(/gracias/.test(s))return{reply:"De nada. Estoy aquí para cuidarte."};
  if(/adi[oó]s|hasta luego|nos vemos/.test(s))return{reply:"Estoy satisfecho con mis cuidados. Hasta luego."};
  if(/c[oó]mo te llamas|qui[eé]n eres/.test(s))return{reply:"Soy Baymax, tu asistente personal de salud."};
  if(/c[oó]mo estoy|mi nombre/.test(s)&&mem.name)return{reply:"Te llamas "+mem.name+"."};
- if(/me duele|dolor|mareo|fiebre|enferm|mal/.test(s))return{reply:"Siento que no te encuentres bien. Cuéntame dónde sientes la molestia. Si es muy fuerte, busca ayuda médica."};
+ if(/me duele|dolor|mareo|fiebre|enferm|\bmal\b/.test(s))return{reply:"Siento que no te encuentres bien. Cuéntame dónde sientes la molestia. Si es muy fuerte, busca ayuda médica."};
  if(/hola|buen[oa]s/.test(s))return{reply:"Hola"+(mem.name?", "+mem.name:"")+". ¿Cómo te sientes hoy?"};
  return{reply:"Te escucho, pero todavía no estoy conectado a mi cerebro en línea, así que por ahora solo entiendo frases básicas.",offline:true}}
 async function ask(text){
  const history=mem.history.slice(-12);
- mem.history.push({role:"user",text});
- let out=null;const api=cfg("API_URL");
+ let out=null,failed=false;const api=cfg("API_URL");
  if(api){
   const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),25000);
   try{
@@ -273,15 +273,15 @@ async function ask(text){
     body:JSON.stringify({message:text,history,memory:{name:mem.name,facts:mem.facts},now:{text:new Date().toLocaleString("es",{dateStyle:"full",timeStyle:"short"}),tz:Intl.DateTimeFormat().resolvedOptions().timeZone},locOn:locOn(),loc:locOn()?readLoc():null})});
    let j=null;try{j=await r.json()}catch(e){}
    if(r.ok&&j)out=j;
-   else if(j&&typeof j.reply==="string"&&j.reply)out={reply:j.reply};
+   else if(j&&typeof j.reply==="string"&&j.reply){out={reply:j.reply};failed=true}
    else throw new Error("HTTP "+r.status);
-  }catch(e){out={reply:"No pude conectarme con mi cerebro en línea. Puede ser el internet o la configuración del servidor. Inténtalo otra vez en un momento."}}
+  }catch(e){failed=true;out={reply:"No pude conectarme con mi cerebro en línea. Puede ser el internet o la configuración del servidor. Inténtalo otra vez en un momento."}}
   finally{clearTimeout(to)}
  }else out=localReply(text);
  const reply=String(out.reply||"Perdona, no logré pensar una respuesta.").trim();
  if(out.name&&typeof out.name==="string")mem.name=out.name.trim().slice(0,30);
  if(Array.isArray(out.remember))out.remember.forEach(addFact);
- mem.history.push({role:"model",text:reply});mem.history=mem.history.slice(-24);saveMem();
+ if(!failed)mem.history.push({role:"user",text},{role:"model",text:reply});mem.history=mem.history.slice(-24);saveMem();
  return reply}
 
 /* ---- escuchar ---- */
@@ -300,13 +300,15 @@ function listen(){
   else if(chatOn){silent++;if(silent>=2)stopChat("No te escuché. Toca el micrófono cuando quieras hablar.");else listen()}};
  try{r.start()}catch(e){stopChat("No pude abrir el micrófono.")}}
 async function handle(text,once){
- busy=true;setState("thinking");say(text,"…");
+ const my=++turn;busy=true;setState("thinking");say(text,"…");
  const reply=(await localCmd(text))||await ask(text);
+ if(my!==turn)return;
  if(!chatOn&&!once){busy=false;setState("idle");return}
  say(text,reply);await speak(reply);
+ if(my!==turn)return;
  busy=false;
  if(chatOn&&!once)listen();else setState("idle")}
-function stopChat(msg){chatOn=false;busy=false;silent=0;if(rec){const r=rec;rec=null;try{r.abort()}catch(e){}}stopSpeech();setState("idle");if(msg)say("",msg)}
+function stopChat(msg){turn++;chatOn=false;busy=false;silent=0;if(rec){const r=rec;rec=null;try{r.abort()}catch(e){}}stopSpeech();setState("idle");if(msg)say("",msg)}
 function interrupt(){stopSpeech();phase="done";started=true;hint.style.display="none"}
 function showTyped(){typed.hidden=false}
 mic.onclick=()=>{
