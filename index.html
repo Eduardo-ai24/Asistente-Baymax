@@ -271,9 +271,11 @@ async function ask(text){
   try{
    const r=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},signal:ctl.signal,
     body:JSON.stringify({message:text,history,memory:{name:mem.name,facts:mem.facts},now:{text:new Date().toLocaleString("es",{dateStyle:"full",timeStyle:"short"}),tz:Intl.DateTimeFormat().resolvedOptions().timeZone},locOn:locOn(),loc:locOn()?readLoc():null})});
-   if(!r.ok)throw new Error("HTTP "+r.status);
-   out=await r.json();
-  }catch(e){out={reply:"No pude conectarme con mi cerebro en línea. Revisa la dirección en los ajustes e inténtalo otra vez."}}
+   let j=null;try{j=await r.json()}catch(e){}
+   if(r.ok&&j)out=j;
+   else if(j&&typeof j.reply==="string"&&j.reply)out={reply:j.reply};
+   else throw new Error("HTTP "+r.status);
+  }catch(e){out={reply:"No pude conectarme con mi cerebro en línea. Puede ser el internet o la configuración del servidor. Inténtalo otra vez en un momento."}}
   finally{clearTimeout(to)}
  }else out=localReply(text);
  const reply=String(out.reply||"Perdona, no logré pensar una respuesta.").trim();
